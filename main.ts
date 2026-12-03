@@ -10,7 +10,8 @@
 // Local check:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 // then compare the two runs' sha256 sums.
 
-import { chmodSync, copyFileSync, mkdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,11 +24,20 @@ mkdirSync(outDir, { recursive: true });
 copyFileSync(source, target);
 chmodSync(target, 0o644);
 
-// The copy must be exact: same byte count as the image in the repo.
+// The copy must be exact: same byte count AND same content hash as the
+// image in the repo. Size alone cannot catch a truncated or altered copy,
+// so compare sha256 digests of both files.
+const sha256 = (path: string) =>
+  createHash("sha256").update(readFileSync(path)).digest("hex");
 const copied = statSync(target).size;
 const original = statSync(source).size;
 if (copied !== original) {
   throw new Error(`copy mismatch: ${target} is ${copied} bytes, entry.png is ${original}`);
 }
+const copiedHash = sha256(target);
+const originalHash = sha256(source);
+if (copiedHash !== originalHash) {
+  throw new Error(`content mismatch: ${target} sha256 ${copiedHash}, entry.png sha256 ${originalHash}`);
+}
 
-console.log(`copied entry.png -> ${target} (${copied} bytes)`);
+console.log(`copied entry.png -> ${target} (${copied} bytes, sha256 ${copiedHash.slice(0, 16)}…)`);
